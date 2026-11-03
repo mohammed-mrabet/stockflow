@@ -1,0 +1,73 @@
+# docker compose up --build
+#   StockFlow API (Swagger) : http://localhost:5000
+#   NotifyHub               : http://localhost:5001/notifications
+#   RabbitMQ (console)      : http://localhost:15672   (guest / guest)
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: stockflow
+      POSTGRES_USER: stockflow
+      POSTGRES_PASSWORD: stockflow
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stockflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "NotifyHub_2026!"
+      MSSQL_PID: Developer
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports:
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  stockflow-api:
+    build:
+      context: .
+      dockerfile: src/StockFlow.Api/Dockerfile
+    environment:
+      ConnectionStrings__StockFlow: "Host=postgres;Database=stockflow;Username=stockflow;Password=stockflow"
+      RabbitMq__Host: rabbitmq
+      Jwt__SigningKey: "${JWT_SIGNING_KEY:-cle-de-demonstration-docker-a-changer-0123456789}"
+    ports:
+      - "5000:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  notifyhub:
+    build:
+      context: .
+      dockerfile: src/NotifyHub/Dockerfile
+    environment:
+      ConnectionStrings__Notifications: "Server=sqlserver,1433;Database=NotifyHub;User Id=sa;Password=NotifyHub_2026!;TrustServerCertificate=True"
+      RabbitMq__Host: rabbitmq
+    ports:
+      - "5001:8080"
+    depends_on:
+      sqlserver:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  sqlserver-data:
