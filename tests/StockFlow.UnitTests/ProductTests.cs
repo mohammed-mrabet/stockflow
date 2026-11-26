@@ -22,7 +22,7 @@ public class ProductTests
     public void Retirer_plus_que_le_stock_leve_une_exception_explicite()
     {
         var product = new Product("A1", "Article", 10m, 3);
-        var ex = Assert.Throws<InsufficientStockException>(() => product.RemoveStock(5));
+        var ex = Assert.Throws<InsufficientStockException>(() => product.Reserve(5, "CMD-1"));
         Assert.Equal(3, ex.Available);
         Assert.Equal(3, product.StockQuantity); // stock inchangé
     }
@@ -32,7 +32,7 @@ public class ProductTests
     {
         var product = new Product("A1", "Article", 10m, 8, reorderThreshold: 5);
         Assert.False(product.NeedsRestock);
-        product.RemoveStock(3);
+        product.Reserve(3, "CMD-1");
         Assert.True(product.NeedsRestock);
     }
 }

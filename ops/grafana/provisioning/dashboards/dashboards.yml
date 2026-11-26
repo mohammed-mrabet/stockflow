@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: StockFlow
+    folder: StockFlow
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

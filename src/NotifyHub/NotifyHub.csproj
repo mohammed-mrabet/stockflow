@@ -8,5 +8,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\StockFlow.Contracts\StockFlow.Contracts.csproj" />
+    <ProjectReference Include="..\StockFlow.ServiceDefaults\StockFlow.ServiceDefaults.csproj" />
   </ItemGroup>
 </Project>

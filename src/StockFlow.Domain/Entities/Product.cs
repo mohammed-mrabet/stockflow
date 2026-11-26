@@ -4,6 +4,12 @@ namespace StockFlow.Domain.Entities;
 
 public class Product
 {
+    public const int MaxReferenceLength = 60;
+    public const int MaxReasonLength = 300;
+
+    // Mouvements créés depuis le chargement du produit, pas encore enregistrés dans le journal.
+    private readonly List<StockMovement> _pendingMovements = [];
+
     public Guid Id { get; private set; } = Guid.NewGuid();
     public string Sku { get; private set; } = default!;
     public string Name { get; private set; } = default!;
@@ -30,6 +36,7 @@ public class Product
         UnitPrice = unitPrice;
         StockQuantity = stockQuantity;
         ReorderThreshold = reorderThreshold;
+        if (stockQuantity > 0) Record(StockMovementType.InitialStock, stockQuantity, null, null);
     }
 
     public bool NeedsRestock => StockQuantity <= ReorderThreshold;
@@ -40,16 +47,61 @@ public class Product
         UnitPrice = unitPrice;
     }
 
-    public void AddStock(int quantity)
+    /// <summary>Réception de marchandise, avec la référence facultative du bon de livraison.</summary>
+    public void Restock(int quantity, string? deliveryReference = null)
     {
         if (quantity <= 0) throw new DomainException("La quantité ajoutée doit être positive.");
+        CheckLength(deliveryReference, MaxReferenceLength, "La référence");
         StockQuantity += quantity;
+        Record(StockMovementType.Restock, quantity, deliveryReference, null);
     }
 
-    public void RemoveStock(int quantity)
+    /// <summary>Sortie de stock pour une commande. Le stock ne devient jamais négatif.</summary>
+    public void Reserve(int quantity, string orderReference)
     {
         if (quantity <= 0) throw new DomainException("La quantité retirée doit être positive.");
         if (quantity > StockQuantity) throw new InsufficientStockException(Sku, quantity, StockQuantity);
         StockQuantity -= quantity;
+        Record(StockMovementType.Sale, -quantity, orderReference, null);
+    }
+
+    /// <summary>Remise en stock des quantités d'une commande annulée.</summary>
+    public void Release(int quantity, string orderReference)
+    {
+        if (quantity <= 0) throw new DomainException("La quantité remise en stock doit être positive.");
+        StockQuantity += quantity;
+        Record(StockMovementType.Cancellation, quantity, orderReference, null);
+    }
+
+    /// <summary>
+    /// Inventaire physique : le stock compté remplace le stock théorique.
+    /// L'écart est tracé avec un motif obligatoire (casse, vol, erreur de saisie…).
+    /// </summary>
+    public void CorrectStock(int countedQuantity, string reason)
+    {
+        if (countedQuantity < 0) throw new DomainException("Le stock compté ne peut pas être négatif.");
+        if (string.IsNullOrWhiteSpace(reason)) throw new DomainException("Le motif de la correction est obligatoire.");
+        CheckLength(reason, MaxReasonLength, "Le motif");
+        var delta = countedQuantity - StockQuantity;
+        if (delta == 0) throw new DomainException("Le stock compté est identique au stock actuel : aucune correction à enregistrer.");
+        StockQuantity = countedQuantity;
+        Record(StockMovementType.Adjustment, delta, null, reason);
+    }
+
+    /// <summary>Retourne les mouvements à enregistrer et vide la liste (appelé par l'unité de travail).</summary>
+    public IReadOnlyList<StockMovement> DequeueMovements()
+    {
+        var movements = _pendingMovements.ToList();
+        _pendingMovements.Clear();
+        return movements;
+    }
+
+    private void Record(StockMovementType type, int quantity, string? reference, string? reason)
+        => _pendingMovements.Add(new StockMovement(this, type, quantity, reference, reason));
+
+    private static void CheckLength(string? value, int max, string label)
+    {
+        if (value is not null && value.Trim().Length > max)
+            throw new DomainException($"{label} ne doit pas dépasser {max} caractères.");
     }
 }

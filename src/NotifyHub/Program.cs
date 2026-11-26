@@ -2,8 +2,13 @@ using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using NotifyHub.Consumers;
 using NotifyHub.Data;
+using StockFlow.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Traces : le span « consume OrderPlaced » est rattaché à la trace de la requête HTTP qui a créé la commande
+// (MassTransit transmet le contexte W3C dans les en-têtes du message RabbitMQ).
+builder.AddObservability("notifyhub", NotifyHubTelemetry.Name);
 
 builder.Services.AddDbContext<NotificationsDbContext>(o =>
     o.UseSqlServer(builder.Configuration.GetConnectionString("Notifications"), sql => sql.EnableRetryOnFailure(5)));
@@ -37,11 +42,16 @@ builder.Services.AddMassTransit(x =>
 var app = builder.Build();
 
 app.MapHealthChecks("/health");
-app.MapGet("/notifications", async (NotificationsDbContext db, int? take) =>
-    await db.Notifications.AsNoTracking()
+app.MapObservabilityEndpoints();
+app.MapGet("/notifications", async (NotificationsDbContext db, int? take, string? type) =>
+{
+    var query = db.Notifications.AsNoTracking();
+    if (!string.IsNullOrWhiteSpace(type)) query = query.Where(n => n.Type == type);
+    return await query
         .OrderByDescending(n => n.CreatedAtUtc)
         .Take(Math.Clamp(take ?? 50, 1, 200))
-        .ToListAsync());
+        .ToListAsync();
+});
 
 // SQL Server met une vingtaine de secondes à démarrer dans Docker : création du schéma avec plusieurs tentatives.
 using (var scope = app.Services.CreateScope())

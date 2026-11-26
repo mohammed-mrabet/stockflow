@@ -1,0 +1,104 @@
+@page "/account/login"
+@layout Layout.EmptyLayout
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@inject StockFlowApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Connexion · StockFlow</PageTitle>
+
+<div class="login">
+    <section class="login-card">
+        <div class="brand big">
+            <span class="brand-mark">SF</span>
+            <span>StockFlow<small>Back-office : catalogue, stocks et commandes</small></span>
+        </div>
+
+        <h1>Connexion</h1>
+
+        @if (Expired)
+        {
+            <p class="alert info">Votre session a expiré. Merci de vous reconnecter.</p>
+        }
+        @if (error is not null)
+        {
+            <p class="alert danger">@error</p>
+        }
+
+        <EditForm Model="Input" FormName="login" OnValidSubmit="SignInAsync" method="post">
+            <DataAnnotationsValidator />
+            <label>Identifiant
+                <InputText @bind-Value="Input.Username" autocomplete="username" />
+            </label>
+            <ValidationMessage For="() => Input.Username" />
+            <label>Mot de passe
+                <InputText @bind-Value="Input.Password" type="password" autocomplete="current-password" />
+            </label>
+            <ValidationMessage For="() => Input.Password" />
+            <button type="submit" class="btn primary wide">Se connecter</button>
+        </EditForm>
+
+        <div class="demo-accounts">
+            <p><strong>Comptes de démonstration</strong></p>
+            <ul>
+                <li><code>admin</code> / <code>admin123</code><span>Administrateur : catalogue, réceptions, inventaires</span></li>
+                <li><code>vendeur</code> / <code>vendeur123</code><span>Vendeur : prise et annulation de commandes</span></li>
+            </ul>
+            <p class="hint">Le back-office obtient un jeton JWT auprès de l'API StockFlow, puis l'utilise pour chaque appel.</p>
+        </div>
+    </section>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm] private LoginInput Input { get; set; } = new();
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] private bool Expired { get; set; }
+
+    private string? error;
+
+    private async Task SignInAsync()
+    {
+        LoginResponse? token;
+        try
+        {
+            token = await Api.LoginAsync(Input.Username.Trim(), Input.Password);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or ApiException)
+        {
+            error = "L'API StockFlow ne répond pas. Réessayez dans quelques secondes.";
+            return;
+        }
+
+        if (token is null)
+        {
+            error = "Identifiant ou mot de passe incorrect.";
+            return;
+        }
+
+        var identity = new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.Name, Input.Username.Trim()),
+            new Claim(ClaimTypes.Role, token.Role),
+            new Claim(StockFlowApiClient.AccessTokenClaim, token.AccessToken),
+        ], CookieAuthenticationDefaults.AuthenticationScheme);
+
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity),
+            new AuthenticationProperties { ExpiresUtc = token.ExpiresAtUtc, IsPersistent = false, AllowRefresh = false });
+
+        // Uniquement des redirections internes (pas de redirection ouverte vers un autre site).
+        var target = string.IsNullOrEmpty(ReturnUrl) || !Uri.IsWellFormedUriString(ReturnUrl, UriKind.Relative) || ReturnUrl.StartsWith("//")
+            ? "/" : "/" + ReturnUrl.TrimStart('/');
+        Navigation.NavigateTo(target, forceLoad: true);
+    }
+
+    private sealed class LoginInput
+    {
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "L'identifiant est obligatoire.")]
+        public string Username { get; set; } = "";
+
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Le mot de passe est obligatoire.")]
+        public string Password { get; set; } = "";
+    }
+}

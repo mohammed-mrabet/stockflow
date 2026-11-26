@@ -1,7 +1,11 @@
 # docker compose up --build
+#   Back-office (Blazor)    : http://localhost:5002   (admin / admin123, vendeur / vendeur123)
 #   StockFlow API (Swagger) : http://localhost:5000
 #   NotifyHub               : http://localhost:5001/notifications
-#   RabbitMQ (console)      : http://localhost:15672   (guest / guest)
+#   RabbitMQ (console)      : http://localhost:15672  (guest / guest)
+#   Grafana (tableau de bord): http://localhost:3000
+#   Jaeger (traces)         : http://localhost:16686
+#   Prometheus              : http://localhost:9090
 
 services:
   postgres:
@@ -45,6 +49,7 @@ services:
       ConnectionStrings__StockFlow: "Host=postgres;Database=stockflow;Username=stockflow;Password=stockflow"
       RabbitMq__Host: rabbitmq
       Jwt__SigningKey: "${JWT_SIGNING_KEY:-cle-de-demonstration-docker-a-changer-0123456789}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
     ports:
       - "5000:8080"
     depends_on:
@@ -60,6 +65,7 @@ services:
     environment:
       ConnectionStrings__Notifications: "Server=sqlserver,1433;Database=NotifyHub;User Id=sa;Password=NotifyHub_2026!;TrustServerCertificate=True"
       RabbitMq__Host: rabbitmq
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
     ports:
       - "5001:8080"
     depends_on:
@@ -67,6 +73,49 @@ services:
         condition: service_started
       rabbitmq:
         condition: service_healthy
+
+  stockflow-web:
+    build:
+      context: .
+      dockerfile: src/StockFlow.Web/Dockerfile
+    environment:
+      Services__StockFlowApi: http://stockflow-api:8080/
+      Services__NotifyHub: http://notifyhub:8080/
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    ports:
+      - "5002:8080"
+    depends_on:
+      - stockflow-api
+      - notifyhub
+
+  # ---------- Supervision ----------
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"   # interface web ; OTLP (4317) reste interne au réseau Docker
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/stockflow.json
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
 
 volumes:
   postgres-data:

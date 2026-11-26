@@ -11,7 +11,10 @@ public class OrderServiceTests
 {
     private readonly InMemoryProducts _products = new();
     private readonly InMemoryOrders _orders = new();
-    private readonly CountingUnitOfWork _uow = new();
+    private readonly InMemoryMovements _movements = new();
+    private readonly InMemoryIdempotency _idempotency = new();
+    private readonly FixedUser _user = new("vendeur");
+    private readonly CountingUnitOfWork _uow;
     private readonly RecordingPublisher _events = new();
     private readonly OrderService _service;
     private readonly Product _keyboard = new("CLV-001", "Clavier", 200m, 10, reorderThreshold: 3);
@@ -19,13 +22,15 @@ public class OrderServiceTests
     public OrderServiceTests()
     {
         _products.Items.Add(_keyboard);
-        _service = new OrderService(_orders, _products, _uow, _events);
+        _keyboard.DequeueMovements(); // stock initial déjà « enregistré »
+        _uow = new CountingUnitOfWork(_products, _movements, _user);
+        _service = new OrderService(_orders, _products, _idempotency, _uow, _events, _user, TimeProvider.System);
     }
 
     [Fact]
     public async Task Commande_enregistree_et_evenement_publie()
     {
-        var order = await _service.PlaceAsync(new PlaceOrderRequest("client@exemple.ma", [new PlaceOrderItem(_keyboard.Id, 2)]));
+        var order = (await _service.PlaceAsync(new PlaceOrderRequest("client@exemple.ma", [new PlaceOrderItem(_keyboard.Id, 2)]))).Order;
 
         Assert.Single(_orders.Items);
         Assert.Equal(1, _uow.Saves);
@@ -62,7 +67,7 @@ public class OrderServiceTests
     [Fact]
     public async Task Annulation_remet_le_stock_et_publie()
     {
-        var order = await _service.PlaceAsync(new PlaceOrderRequest("client@exemple.ma", [new PlaceOrderItem(_keyboard.Id, 4)]));
+        var order = (await _service.PlaceAsync(new PlaceOrderRequest("client@exemple.ma", [new PlaceOrderItem(_keyboard.Id, 4)]))).Order;
         var cancelled = await _service.CancelAsync(order.Id);
 
         Assert.Equal("Cancelled", cancelled.Status);
@@ -73,14 +78,14 @@ public class OrderServiceTests
     [Fact]
     public async Task Sku_en_double_refuse()
     {
-        var products = new ProductService(_products, _uow);
+        var products = new ProductService(_products, _movements, _uow);
         await Assert.ThrowsAsync<ConflictException>(() => products.CreateAsync(new CreateProductRequest("clv-001", "Autre", 10m, 1)));
     }
 
     [Fact]
     public async Task Validation_des_donnees_produit()
     {
-        var products = new ProductService(_products, _uow);
+        var products = new ProductService(_products, _movements, _uow);
         var ex = await Assert.ThrowsAsync<ValidationException>(() => products.CreateAsync(new CreateProductRequest("", "", 0m, -1)));
         Assert.Equal(4, ex.Errors.Count);
     }

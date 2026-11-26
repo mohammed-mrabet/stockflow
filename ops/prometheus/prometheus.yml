@@ -1,0 +1,12 @@
+# Prometheus collecte toutes les 5 s les métriques exposées sur /metrics par les trois services .NET.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: stockflow-api
+    static_configs: [{ targets: ["stockflow-api:8080"] }]
+  - job_name: notifyhub
+    static_configs: [{ targets: ["notifyhub:8080"] }]
+  - job_name: stockflow-web
+    static_configs: [{ targets: ["stockflow-web:8080"] }]

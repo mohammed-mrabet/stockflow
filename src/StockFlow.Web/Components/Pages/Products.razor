@@ -1,0 +1,121 @@
+@page "/produits"
+@attribute [Authorize]
+@inherits ApiPage
+
+<PageTitle>Produits · StockFlow</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>Produits</h1>
+        <p class="muted">Recherche, tri et pagination effectués par l'API (requêtes SQL paginées).</p>
+    </div>
+    <AuthorizeView Roles="Admin">
+        <button class="btn primary" @onclick="() => showCreate = !showCreate">@(showCreate ? "Fermer" : "+ Nouveau produit")</button>
+    </AuthorizeView>
+</header>
+
+@if (Error is not null) { <p class="alert danger">@Error</p> }
+@if (Success is not null) { <p class="alert ok">@Success</p> }
+
+@if (showCreate)
+{
+    <section class="card">
+        <h2>Nouveau produit</h2>
+        <EditForm Model="draft" OnValidSubmit="CreateAsync">
+            <div class="form-grid">
+                <label>SKU <InputText @bind-Value="draft.Sku" placeholder="ex. CLV-002" /></label>
+                <label>Nom <InputText @bind-Value="draft.Name" /></label>
+                <label>Prix unitaire (DH) <InputNumber @bind-Value="draft.UnitPrice" step="0.01" /></label>
+                <label>Stock initial <InputNumber @bind-Value="draft.StockQuantity" /></label>
+                <label>Seuil d'alerte <InputNumber @bind-Value="draft.ReorderThreshold" /></label>
+            </div>
+            <button class="btn primary" type="submit" disabled="@Busy">Créer le produit</button>
+        </EditForm>
+    </section>
+}
+
+<section class="card">
+    <form class="toolbar" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+        <label class="grow">Recherche (SKU ou nom)
+            <input @bind="search" placeholder="ex. clavier, SSD-512" />
+        </label>
+        <label>Tri
+            <select @bind="sort">
+                <option value="sku">SKU</option>
+                <option value="name">Nom</option>
+                <option value="stock">Stock croissant</option>
+                <option value="-stock">Stock décroissant</option>
+                <option value="price">Prix croissant</option>
+                <option value="-price">Prix décroissant</option>
+            </select>
+        </label>
+        <label class="check"><input type="checkbox" @bind="lowStockOnly" /> À réapprovisionner</label>
+        <button class="btn" type="submit">Rechercher</button>
+    </form>
+
+    @if (result.Items.Count == 0)
+    {
+        <p class="muted">Aucun produit ne correspond à ces critères.</p>
+    }
+    else
+    {
+        <table class="table">
+            <thead>
+                <tr><th>SKU</th><th>Produit</th><th class="num">Prix</th><th class="num">Stock</th><th class="num">Seuil</th><th>État</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var p in result.Items)
+                {
+                    <tr>
+                        <td class="mono">@p.Sku</td>
+                        <td><a href="produits/@p.Id">@p.Name</a></td>
+                        <td class="num">@Format.Money(p.UnitPrice)</td>
+                        <td class="num"><strong>@p.StockQuantity</strong></td>
+                        <td class="num">@p.ReorderThreshold</td>
+                        <td>
+                            @if (p.StockQuantity == 0) { <span class="badge danger">Rupture</span> }
+                            else if (p.NeedsRestock) { <span class="badge warn">À réapprovisionner</span> }
+                            else { <span class="badge ok">Disponible</span> }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+    <Pager Page="result.Page" PageSize="result.PageSize" TotalCount="result.TotalCount" TotalPages="result.TotalPages" PageChanged="LoadAsync" />
+</section>
+
+@code {
+    private PagedResult<Product> result = PagedResult<Product>.Empty;
+    private string? search;
+    private string sort = "sku";
+    private bool lowStockOnly;
+    private bool showCreate;
+    private ProductDraft draft = new();
+
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+
+    private Task SearchAsync() => LoadAsync(1);
+
+    private Task LoadAsync(int page) => RunAsync(async () =>
+        result = await Api.SearchProductsAsync(search, lowStockOnly, sort, page, pageSize: 10));
+
+    private async Task CreateAsync()
+    {
+        Product? created = null;
+        if (await RunAsync(async () => created = await Api.CreateProductAsync(
+                new CreateProduct(draft.Sku, draft.Name, draft.UnitPrice, draft.StockQuantity, draft.ReorderThreshold))))
+        {
+            Navigation.NavigateTo($"produits/{created!.Id}");
+        }
+    }
+
+    private sealed class ProductDraft
+    {
+        public string Sku { get; set; } = "";
+        public string Name { get; set; } = "";
+        public decimal UnitPrice { get; set; }
+        public int StockQuantity { get; set; }
+        public int ReorderThreshold { get; set; } = 5;
+    }
+}

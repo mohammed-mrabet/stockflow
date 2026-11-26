@@ -1,0 +1,96 @@
+@page "/"
+@attribute [Authorize]
+@inherits ApiPage
+
+<PageTitle>Tableau de bord · StockFlow</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>Tableau de bord</h1>
+        <p class="muted">Valeur du stock, ventes et dernières variations de stock.</p>
+    </div>
+    <div class="actions">
+        <a class="btn primary" href="commandes/nouvelle">+ Nouvelle commande</a>
+    </div>
+</header>
+
+@if (Error is not null) { <p class="alert danger">@Error</p> }
+
+@if (dashboard is not null)
+{
+    <section class="kpis five">
+        <div class="kpi"><span>Produits au catalogue</span><strong>@dashboard.ProductCount</strong><small>@Format.Number(dashboard.TotalUnits) unités en stock</small></div>
+        <div class="kpi"><span>Valeur du stock</span><strong>@Format.MoneyRounded(dashboard.StockValue)</strong><small>au prix de vente</small></div>
+        <div class="kpi alert-kpi"><span>À réapprovisionner</span><strong>@dashboard.LowStockCount</strong><small>sous le seuil d'alerte</small></div>
+        <div class="kpi"><span>Commandes (24 h)</span><strong>@dashboard.OrdersLast24h</strong><small>@dashboard.CancelledLast24h annulée(s)</small></div>
+        <div class="kpi"><span>Chiffre d'affaires (24 h)</span><strong>@Format.MoneyRounded(dashboard.RevenueLast24h)</strong><small>hors annulations</small></div>
+    </section>
+
+    <div class="grid-2">
+        <section class="card">
+            <h2>Chiffre d'affaires des 7 derniers jours</h2>
+            <div class="chart" role="img" aria-label="Chiffre d'affaires par jour">
+                @foreach (var day in dashboard.Last7Days)
+                {
+                    var height = maxRevenue == 0 ? 0 : (double)(day.Revenue / maxRevenue) * 100;
+                    <div class="col" title="@day.Orders commande(s) · @Format.Money(day.Revenue)">
+                        <span class="value">@(day.Revenue == 0 ? "–" : Format.MoneyRounded(day.Revenue))</span>
+                        <span class="fill @(day == dashboard.Last7Days[^1] ? "today" : "")" style="height:@(height.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></span>
+                        <span class="day">@Format.Day(day.Day)</span>
+                    </div>
+                }
+            </div>
+        </section>
+
+        <section class="card">
+            <h2>À réapprovisionner</h2>
+            @if (lowStock.Items.Count == 0)
+            {
+                <p class="muted">Aucun produit sous son seuil d'alerte.</p>
+            }
+            else
+            {
+                <ul class="list">
+                    @foreach (var p in lowStock.Items)
+                    {
+                        <li>
+                            <div><a href="produits/@p.Id">@p.Name</a><small class="mono">@p.Sku</small></div>
+                            <span class="badge @(p.StockQuantity == 0 ? "danger" : "warn")">@p.StockQuantity / seuil @p.ReorderThreshold</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    </div>
+
+    <section class="card">
+        <div class="page-head" style="margin-bottom:.4rem">
+            <h2>Derniers mouvements de stock</h2>
+            <a href="mouvements">Tout le journal →</a>
+        </div>
+        <MovementTable Movements="recent.Items" ShowProduct="true" />
+    </section>
+}
+else if (Error is null)
+{
+    <p class="muted">Chargement…</p>
+}
+
+@code {
+    private Dashboard? dashboard;
+    private PagedResult<Product> lowStock = PagedResult<Product>.Empty;
+    private PagedResult<StockMovement> recent = PagedResult<StockMovement>.Empty;
+    private decimal maxRevenue;
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        var dashboardTask = Api.GetDashboardAsync();
+        var lowStockTask = Api.SearchProductsAsync(null, lowStock: true, sort: "stock", page: 1, pageSize: 6);
+        var recentTask = Api.SearchMovementsAsync(null, null, null, page: 1, pageSize: 8);
+        await Task.WhenAll(dashboardTask, lowStockTask, recentTask);
+        dashboard = dashboardTask.Result;
+        lowStock = lowStockTask.Result;
+        recent = recentTask.Result;
+        maxRevenue = dashboard.Last7Days.Max(d => d.Revenue);
+    });
+}

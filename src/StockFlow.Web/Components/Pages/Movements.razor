@@ -1,0 +1,43 @@
+@page "/mouvements"
+@attribute [Authorize]
+@inherits ApiPage
+
+<PageTitle>Journal des stocks · StockFlow</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>Journal des stocks</h1>
+        <p class="muted">Toutes les entrées et sorties de stock, avec leur auteur. Le stock d'un produit est la somme de ses mouvements.</p>
+    </div>
+</header>
+
+@if (Error is not null) { <p class="alert danger">@Error</p> }
+
+<section class="card">
+    <form class="toolbar" @onsubmit="() => LoadAsync(1)" @onsubmit:preventDefault>
+        <label class="grow">SKU ou référence <input @bind="search" placeholder="ex. CLV-001, CMD-…, BL-…" /></label>
+        <label>Type
+            <select @bind="type">
+                <option value="">Tous</option>
+                <option value="Sale">Ventes</option>
+                <option value="Restock">Réceptions</option>
+                <option value="Cancellation">Annulations</option>
+                <option value="Adjustment">Inventaires</option>
+                <option value="InitialStock">Stocks initiaux</option>
+            </select>
+        </label>
+        <button class="btn" type="submit">Filtrer</button>
+    </form>
+    <MovementTable Movements="result.Items" ShowProduct="true" />
+    <Pager Page="result.Page" PageSize="result.PageSize" TotalCount="result.TotalCount" TotalPages="result.TotalPages" PageChanged="LoadAsync" />
+</section>
+
+@code {
+    private PagedResult<StockMovement> result = PagedResult<StockMovement>.Empty;
+    private string? search;
+    private string type = "";
+
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+
+    private Task LoadAsync(int page) => RunAsync(async () => result = await Api.SearchMovementsAsync(null, type, search, page, 15));
+}

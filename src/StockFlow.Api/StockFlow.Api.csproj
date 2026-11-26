@@ -10,5 +10,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\StockFlow.Infrastructure\StockFlow.Infrastructure.csproj" />
+    <ProjectReference Include="..\StockFlow.ServiceDefaults\StockFlow.ServiceDefaults.csproj" />
   </ItemGroup>
 </Project>

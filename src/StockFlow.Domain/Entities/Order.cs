@@ -54,7 +54,7 @@ public class Order
         };
         foreach (var (product, quantity) in grouped)
         {
-            product.RemoveStock(quantity);
+            product.Reserve(quantity, order.Reference);
             order._lines.Add(new OrderLine(order.Id, product, quantity));
         }
         return order;
@@ -64,12 +64,10 @@ public class Order
     public void Cancel(IReadOnlyDictionary<Guid, Product> products)
     {
         if (Status == OrderStatus.Cancelled) throw new DomainException("Cette commande est déjà annulée.");
-        foreach (var line in _lines)
-        {
-            if (!products.TryGetValue(line.ProductId, out var product))
-                throw new DomainException($"Produit {line.Sku} introuvable : annulation impossible.");
-            product.AddStock(line.Quantity);
-        }
+        // Vérification de toutes les lignes avant de remettre quoi que ce soit en stock.
+        var missing = _lines.FirstOrDefault(l => !products.ContainsKey(l.ProductId));
+        if (missing is not null) throw new DomainException($"Produit {missing.Sku} introuvable : annulation impossible.");
+        foreach (var line in _lines) products[line.ProductId].Release(line.Quantity, Reference);
         Status = OrderStatus.Cancelled;
         CancelledAtUtc = DateTime.UtcNow;
     }

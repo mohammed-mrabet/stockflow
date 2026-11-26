@@ -1,0 +1,117 @@
+@page "/produits/{Id:guid}"
+@attribute [Authorize]
+@inherits ApiPage
+
+<PageTitle>@(product?.Name ?? "Produit") · StockFlow</PageTitle>
+
+<header class="page-head">
+    <div>
+        <p class="muted"><a href="produits">← Produits</a></p>
+        <h1>@(product?.Name ?? "Produit")</h1>
+        @if (product is not null) { <p class="muted mono">@product.Sku</p> }
+    </div>
+</header>
+
+@if (Error is not null) { <p class="alert danger">@Error</p> }
+@if (Success is not null) { <p class="alert ok">@Success</p> }
+
+@if (product is not null)
+{
+    <div class="grid-2">
+        <section class="card">
+            <h2>Fiche produit</h2>
+            <dl class="facts">
+                <dt>Prix unitaire</dt><dd>@Format.Money(product.UnitPrice)</dd>
+                <dt>Stock actuel</dt>
+                <dd>
+                    <strong>@product.StockQuantity</strong>
+                    @if (product.StockQuantity == 0) { <span class="badge danger">Rupture</span> }
+                    else if (product.NeedsRestock) { <span class="badge warn">À réapprovisionner</span> }
+                </dd>
+                <dt>Seuil d'alerte</dt><dd>@product.ReorderThreshold</dd>
+                <dt>Valeur en stock</dt><dd>@Format.Money(product.UnitPrice * product.StockQuantity)</dd>
+                <dt>Mouvements</dt><dd>@history.TotalCount dans le journal</dd>
+            </dl>
+        </section>
+
+        <AuthorizeView Roles="Admin">
+            <Authorized>
+                <section class="card">
+                    <h2>Réception de marchandise</h2>
+                    <form class="form-row" @onsubmit="RestockAsync" @onsubmit:preventDefault>
+                        <label>Quantité reçue <input type="number" min="1" @bind="restockQuantity" /></label>
+                        <label class="grow">Bon de livraison <input @bind="restockReference" placeholder="ex. BL-2027-014" /></label>
+                        <button class="btn primary" type="submit" disabled="@Busy">Réceptionner</button>
+                    </form>
+
+                    <h2 class="spaced">Inventaire</h2>
+                    <form class="form-row" @onsubmit="CountAsync" @onsubmit:preventDefault>
+                        <label>Stock compté <input type="number" min="0" @bind="counted" /></label>
+                        <label class="grow">Motif de l'écart <input @bind="reason" placeholder="ex. 2 unités abîmées" /></label>
+                        <button class="btn" type="submit" disabled="@Busy">Corriger le stock</button>
+                    </form>
+                    <p class="hint">Chaque opération ajoute une ligne au journal, avec son auteur. Le journal n'est jamais modifié.</p>
+                </section>
+            </Authorized>
+            <NotAuthorized>
+                <section class="card">
+                    <h2>Gestion du stock</h2>
+                    <p class="muted">Les réceptions et inventaires sont réservés à l'administrateur.</p>
+                </section>
+            </NotAuthorized>
+        </AuthorizeView>
+    </div>
+
+    <section class="card">
+        <h2>Historique des mouvements</h2>
+        <MovementTable Movements="history.Items" />
+        <Pager Page="history.Page" PageSize="history.PageSize" TotalCount="history.TotalCount" TotalPages="history.TotalPages" PageChanged="LoadHistoryAsync" />
+    </section>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private Product? product;
+    private PagedResult<StockMovement> history = PagedResult<StockMovement>.Empty;
+    private int restockQuantity = 10;
+    private string? restockReference;
+    private int counted;
+    private string? reason;
+
+    protected override Task OnParametersSetAsync() => RunAsync(async () =>
+    {
+        product = await Api.GetProductAsync(Id);
+        counted = product.StockQuantity;
+        history = await Api.SearchMovementsAsync(Id, null, null, 1, 10);
+    });
+
+    private Task LoadHistoryAsync(int page) => RunAsync(async () => history = await Api.SearchMovementsAsync(Id, null, null, page, 10));
+
+    private async Task RestockAsync()
+    {
+        if (await RunAsync(async () => product = await Api.RestockAsync(Id, restockQuantity, restockReference),
+                $"{restockQuantity} unité(s) réceptionnée(s)."))
+        {
+            restockReference = null;
+            await ReloadAfterChangeAsync();
+        }
+    }
+
+    private async Task CountAsync()
+    {
+        if (await RunAsync(async () => product = await Api.CountInventoryAsync(Id, counted, reason ?? ""), "Stock corrigé après inventaire."))
+        {
+            reason = null;
+            await ReloadAfterChangeAsync();
+        }
+    }
+
+    private async Task ReloadAfterChangeAsync()
+    {
+        var message = Success;
+        counted = product!.StockQuantity;
+        await LoadHistoryAsync(1);
+        Success = message;
+    }
+}

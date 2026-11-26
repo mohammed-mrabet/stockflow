@@ -1,0 +1,135 @@
+@page "/commandes/nouvelle"
+@attribute [Authorize]
+@inherits ApiPage
+
+<PageTitle>Nouvelle commande · StockFlow</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>Nouvelle commande</h1>
+        <p class="muted">Le stock est réservé pour toutes les lignes, ou pour aucune.</p>
+    </div>
+</header>
+
+@if (Error is not null) { <p class="alert danger">@Error</p> }
+
+@if (placed is not null)
+{
+    <section class="card success">
+        <h2>Commande @placed.Order.Reference enregistrée @(placed.Replayed ? "(requête rejouée : aucun doublon créé)" : "")</h2>
+        <p>@placed.Order.Lines.Sum(l => l.Quantity) article(s) pour @Format.Money(placed.Order.Total). La confirmation part par e-mail via RabbitMQ et NotifyHub.</p>
+        <div class="actions">
+            <a class="btn" href="commandes">Voir les commandes</a>
+            <button class="btn primary" @onclick="Reset">Nouvelle commande</button>
+        </div>
+    </section>
+}
+else
+{
+    <section class="card">
+        <form @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+            <label>E-mail du client <input type="email" @bind="email" placeholder="client@exemple.ma" required /></label>
+
+            <div class="lines">
+                @foreach (var line in lines)
+                {
+                    var product = Find(line.ProductId);
+                    <div class="line-item">
+                        <label>Produit
+                            <select @bind="line.ProductKey">
+                                <option value="">— Choisir —</option>
+                                @foreach (var p in catalogue)
+                                {
+                                    <option value="@p.Id.ToString()" disabled="@(p.StockQuantity == 0)">@p.Name (@p.Sku) · @p.StockQuantity en stock</option>
+                                }
+                            </select>
+                        </label>
+                        <label>Quantité <input type="number" min="1" @bind="line.Quantity" /></label>
+                        <span class="subtotal">@(product is null ? "" : Format.Money(product.UnitPrice * line.Quantity))</span>
+                        <button type="button" class="btn small" title="Retirer la ligne" disabled="@(lines.Count == 1)" @onclick="() => lines.Remove(line)">✕</button>
+                    </div>
+                }
+            </div>
+            <button type="button" class="btn small" @onclick="() => lines.Add(new Line())">+ Ajouter une ligne</button>
+
+            <div class="total-row">
+                <span class="muted">Total estimé (prix actuels)</span>
+                <strong>@Format.Money(Total)</strong>
+            </div>
+            <button class="btn primary wide" type="submit" disabled="@Busy">@(Busy ? "Enregistrement…" : "Enregistrer la commande")</button>
+            <p class="hint">
+                Clé d'idempotence de ce formulaire : <span class="mono">@idempotencyKey[..8]…</span>
+                Si la requête est envoyée deux fois (double clic, réseau instable), l'API renvoie la même commande au lieu d'en créer une seconde.
+            </p>
+        </form>
+    </section>
+}
+
+@code {
+    private List<Product> catalogue = [];
+    private List<Line> lines = [new()];
+    private string email = "";
+    private string idempotencyKey = Guid.NewGuid().ToString();
+    private PlacedOrder? placed;
+
+    private decimal Total => lines.Sum(l => (Find(l.ProductId)?.UnitPrice ?? 0) * Math.Max(l.Quantity, 0));
+    private Product? Find(Guid id) => catalogue.FirstOrDefault(p => p.Id == id);
+
+    protected override Task OnInitializedAsync() => LoadCatalogueAsync();
+
+    private Task LoadCatalogueAsync() => RunAsync(async () =>
+        catalogue = (await Api.SearchProductsAsync(null, false, "name", 1, pageSize: 100)).Items.ToList());
+
+    private async Task SubmitAsync()
+    {
+        // Blazor traite les clics l'un après l'autre : un double clic n'envoie qu'une requête.
+        if (Busy) return;
+        if (lines.Any(l => l.ProductId == Guid.Empty))
+        {
+            Error = "Choisissez un produit pour chaque ligne.";
+            return;
+        }
+
+        var request = new PlaceOrder(email, lines.Select(l => new PlaceOrderItem(l.ProductId, l.Quantity)).ToList());
+        // En cas d'échec, la clé est conservée : elle n'est enregistrée par l'API qu'avec une commande réussie.
+        // Après une coupure réseau, renvoyer le formulaire ne risque donc pas de créer la commande deux fois.
+        if (!await RunAsync(async () =>
+            {
+                try
+                {
+                    placed = await Api.PlaceOrderAsync(request, idempotencyKey);
+                }
+                catch (ApiException ex) when (ex.Status == 409)
+                {
+                    // Conflit passager (même clé en cours de traitement, ou stock modifié au même instant) :
+                    // un nouvel essai avec la même clé renvoie la commande déjà créée, ou la crée une seule fois.
+                    await Task.Delay(500);
+                    placed = await Api.PlaceOrderAsync(request, idempotencyKey);
+                }
+            }))
+            await RefreshStockAsync();
+    }
+
+    private async Task RefreshStockAsync()
+    {
+        var error = Error;
+        await LoadCatalogueAsync();
+        Error = error;
+    }
+
+    private async Task Reset()
+    {
+        placed = null;
+        lines = [new()];
+        email = "";
+        idempotencyKey = Guid.NewGuid().ToString();
+        await LoadCatalogueAsync();
+    }
+
+    private sealed class Line
+    {
+        public string ProductKey { get; set; } = "";
+        public Guid ProductId => Guid.TryParse(ProductKey, out var id) ? id : Guid.Empty;
+        public int Quantity { get; set; } = 1;
+    }
+}

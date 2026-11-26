@@ -1,0 +1,86 @@
+@page "/notifications"
+@attribute [Authorize]
+@inject NotifyHubClient NotifyHub
+
+<PageTitle>Notifications · StockFlow</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>Notifications</h1>
+        <p class="muted">E-mails produits par le microservice NotifyHub à partir des événements RabbitMQ (envoi simulé).</p>
+    </div>
+    <div class="actions">
+        <select @bind="type" @bind:after="LoadAsync" aria-label="Type de notification">
+            <option value="">Tous les types</option>
+            <option value="OrderPlaced">Confirmations</option>
+            <option value="OrderCancelled">Annulations</option>
+            <option value="LowStock">Alertes stock bas</option>
+        </select>
+        <button class="btn" @onclick="LoadAsync">Actualiser</button>
+    </div>
+</header>
+
+@if (error is not null) { <p class="alert danger">@error</p> }
+
+@if (notifications.Count == 0 && error is null)
+{
+    <section class="card empty"><p class="muted">Aucune notification pour le moment. Passez une commande pour en voir apparaître une.</p></section>
+}
+else if (notifications.Count > 0)
+{
+    <div class="grid-2 mail">
+        <section class="card">
+            <ul class="list">
+                @foreach (var n in notifications)
+                {
+                    <li class="clickable @(selected?.Id == n.Id ? "selected" : "")" @onclick="() => selected = n">
+                        <div>
+                            <strong>@n.Subject</strong>
+                            <small>@n.Recipient · @Format.When(n.CreatedAtUtc)</small>
+                        </div>
+                        <span class="badge @(n.Type == "LowStock" ? "warn" : n.Type == "OrderCancelled" ? "muted" : "info")">@Format.NotificationLabel(n.Type)</span>
+                    </li>
+                }
+            </ul>
+        </section>
+        <section class="card">
+            @if (selected is null)
+            {
+                <p class="muted">Sélectionnez une notification.</p>
+            }
+            else
+            {
+                <h2>@selected.Subject</h2>
+                <dl class="facts">
+                    <dt>Destinataire</dt><dd>@selected.Recipient</dd>
+                    <dt>Reçue le</dt><dd>@Format.When(selected.CreatedAtUtc)</dd>
+                    <dt>Message RabbitMQ</dt><dd class="mono">@selected.MessageId</dd>
+                </dl>
+                <div class="mail-body" style="margin-top:1rem">@selected.Body</div>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<Notification> notifications = [];
+    private Notification? selected;
+    private string type = "";
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        try
+        {
+            notifications = await NotifyHub.ListAsync(type, take: 20);
+            selected = notifications.FirstOrDefault();
+        }
+        catch (HttpRequestException)
+        {
+            error = "NotifyHub ne répond pas : le service démarre peut-être encore (SQL Server met une vingtaine de secondes).";
+        }
+    }
+}

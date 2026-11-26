@@ -9,6 +9,11 @@
     <!-- MassTransit 8 : dernière version majeure sous licence Apache 2.0 (la v9 est commerciale). -->
     <PackageReference Include="MassTransit.RabbitMQ" Version="8.2.5" />
     <PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.2.5" />
+    <!-- Outil « dotnet ef migrations add » (développement uniquement, non publié avec l'application). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.11">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\StockFlow.Application\StockFlow.Application.csproj" />

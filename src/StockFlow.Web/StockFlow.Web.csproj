@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Back-office Blazor Server. Il ne référence ni le domaine ni la base : il passe uniquement par l'API REST (JWT),
+       comme le ferait une application front-end séparée. -->
+  <PropertyGroup>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\StockFlow.ServiceDefaults\StockFlow.ServiceDefaults.csproj" />
+  </ItemGroup>
+</Project>

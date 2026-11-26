@@ -1,0 +1,43 @@
+@* Tableau des mouvements de stock, utilisé par le tableau de bord, la fiche produit et le journal. *@
+@if (Movements.Count == 0)
+{
+    <p class="muted">Aucun mouvement.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Date</th>
+                @if (ShowProduct) { <th>Produit</th> }
+                <th>Type</th>
+                <th class="num">Quantité</th>
+                <th class="num">Stock après</th>
+                <th>Référence / motif</th>
+                <th>Par</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var m in Movements)
+            {
+                <tr>
+                    <td class="nowrap">@Format.When(m.OccurredAtUtc)</td>
+                    @if (ShowProduct) { <td><a class="mono" href="produits/@m.ProductId">@m.Sku</a></td> }
+                    <td><span class="badge @Format.MovementBadge(m.Type)">@Format.MovementLabel(m.Type)</span></td>
+                    <td class="num @(m.Quantity > 0 ? "qty-in" : "qty-out")">@Format.Signed(m.Quantity)</td>
+                    <td class="num">@m.StockAfter</td>
+                    <td>
+                        @if (m.Reference is not null) { <span class="mono">@m.Reference</span> }
+                        @if (m.Reason is not null) { <small class="block">@m.Reason</small> }
+                    </td>
+                    <td>@m.PerformedBy</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<StockMovement> Movements { get; set; } = [];
+    [Parameter] public bool ShowProduct { get; set; }
+}

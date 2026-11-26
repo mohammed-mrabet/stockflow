@@ -6,13 +6,21 @@ using Microsoft.OpenApi.Models;
 using StockFlow.Api;
 using StockFlow.Api.Auth;
 using StockFlow.Api.Endpoints;
+using StockFlow.Application;
+using StockFlow.Application.Abstractions;
 using StockFlow.Infrastructure;
 using StockFlow.Infrastructure.Persistence;
+using StockFlow.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// ---------- Supervision : traces OpenTelemetry (Jaeger), métriques Prometheus ----------
+builder.AddObservability("stockflow-api", StockFlowTelemetry.Name);
+
 // ---------- Couches Application + Infrastructure (EF Core, RabbitMQ) ----------
 builder.Services.AddStockFlow(builder.Configuration);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 
 // ---------- Authentification JWT ----------
 var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions();
@@ -47,7 +55,8 @@ builder.Services.AddSwaggerGen(c =>
     {
         Title = "StockFlow API",
         Version = "v1",
-        Description = "Gestion des produits, des stocks et des commandes. Obtenez un jeton via /api/auth/token puis cliquez sur « Authorize ».",
+        Description = "Gestion des produits, des stocks et des commandes, avec journal des mouvements et commandes idempotentes. "
+            + "Obtenez un jeton via /api/auth/token puis cliquez sur « Authorize ».",
     });
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
@@ -75,13 +84,15 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapHealthChecks("/health");
+app.MapObservabilityEndpoints();
 app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 app.MapStockFlowEndpoints();
 
 await InitializeDatabaseAsync(app);
 app.Run();
 
-// Création du schéma et données de démonstration. PostgreSQL peut démarrer après l'API (Docker) : on réessaie.
+// Application des migrations EF Core versionnées, puis données de démonstration.
+// PostgreSQL peut démarrer après l'API (Docker) : on réessaie.
 static async Task InitializeDatabaseAsync(WebApplication app)
 {
     using var scope = app.Services.CreateScope();
@@ -91,7 +102,7 @@ static async Task InitializeDatabaseAsync(WebApplication app)
     {
         try
         {
-            await db.Database.EnsureCreatedAsync();
+            await db.Database.MigrateAsync();
             await SeedData.SeedAsync(db);
             return;
         }

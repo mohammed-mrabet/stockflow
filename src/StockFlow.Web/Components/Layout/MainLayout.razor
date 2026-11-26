@@ -1,0 +1,59 @@
+@inherits LayoutComponentBase
+@inject IConfiguration Configuration
+
+<div class="shell">
+    <aside class="sidebar">
+        <a class="brand" href="/">
+            <span class="brand-mark">SF</span>
+            <span>StockFlow<small>Back-office · stocks et commandes</small></span>
+        </a>
+        <nav>
+            <NavLink href="/" Match="NavLinkMatch.All">Tableau de bord</NavLink>
+            <NavLink href="produits">Produits</NavLink>
+            <NavLink href="commandes/nouvelle">Nouvelle commande</NavLink>
+            <NavLink href="commandes" Match="NavLinkMatch.All">Commandes</NavLink>
+            <NavLink href="mouvements">Journal des stocks</NavLink>
+            <NavLink href="notifications">Notifications</NavLink>
+        </nav>
+        <div class="tools">
+            <p class="nav-section">Supervision</p>
+            @foreach (var (label, key) in Tools)
+            {
+                var url = Configuration[$"Links:{key}"];
+                if (!string.IsNullOrWhiteSpace(url))
+                {
+                    <a href="@url" target="_blank" rel="noopener">@label ↗</a>
+                }
+            }
+        </div>
+        <AuthorizeView>
+            <div class="user">
+                <div>
+                    <strong>@context.User.Identity?.Name</strong>
+                    <span>@(context.User.IsInRole("Admin") ? "Administrateur" : "Vendeur")</span>
+                </div>
+                <form method="post" action="account/logout">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn-link">Se déconnecter</button>
+                </form>
+            </div>
+        </AuthorizeView>
+    </aside>
+    <main class="content">
+        @Body
+    </main>
+</div>
+
+<div id="blazor-error-ui">
+    Une erreur inattendue s'est produite.
+    <a href="" class="reload">Recharger</a>
+    <a class="dismiss">🗙</a>
+</div>
+
+@code {
+    private static readonly (string Label, string Key)[] Tools =
+    [
+        ("API (Swagger)", "Swagger"), ("Grafana", "Grafana"), ("Jaeger (traces)", "Jaeger"),
+        ("Prometheus", "Prometheus"), ("RabbitMQ", "RabbitMq"),
+    ];
+}

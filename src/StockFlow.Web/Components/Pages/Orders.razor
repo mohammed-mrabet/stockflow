@@ -1,0 +1,118 @@
+@page "/commandes"
+@attribute [Authorize]
+@inherits ApiPage
+
+<PageTitle>Commandes · StockFlow</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>Commandes</h1>
+        <p class="muted">Recherche par référence ou e-mail, filtre par statut. Les plus récentes d'abord.</p>
+    </div>
+    <a class="btn primary" href="commandes/nouvelle">+ Nouvelle commande</a>
+</header>
+
+@if (Error is not null) { <p class="alert danger">@Error</p> }
+@if (Success is not null) { <p class="alert ok">@Success</p> }
+
+<section class="card">
+    <form class="toolbar" @onsubmit="() => LoadAsync(1)" @onsubmit:preventDefault>
+        <label class="grow">Référence ou e-mail <input @bind="search" placeholder="ex. CMD-2027, salma@@exemple.ma" /></label>
+        <label>Statut
+            <select @bind="status">
+                <option value="">Tous</option>
+                <option value="Confirmed">Confirmées</option>
+                <option value="Cancelled">Annulées</option>
+            </select>
+        </label>
+        <button class="btn" type="submit">Rechercher</button>
+    </form>
+
+    @if (result.Items.Count == 0)
+    {
+        <p class="muted">Aucune commande.</p>
+    }
+    else
+    {
+        <table class="table">
+            <thead>
+                <tr><th>Référence</th><th>Date</th><th>Client</th><th class="num">Articles</th><th class="num">Total</th><th>Statut</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var o in result.Items)
+                {
+                    <tr>
+                        <td><button class="btn-link mono" style="color:var(--brand)" @onclick="() => Toggle(o.Id)">@o.Reference</button></td>
+                        <td class="nowrap">@Format.When(o.CreatedAtUtc)</td>
+                        <td>@o.CustomerEmail</td>
+                        <td class="num">@o.Lines.Sum(l => l.Quantity)</td>
+                        <td class="num"><strong>@Format.Money(o.Total)</strong></td>
+                        <td><span class="badge @(o.Status == "Cancelled" ? "muted" : "ok")">@Format.OrderStatus(o.Status)</span></td>
+                        <td class="actions">
+                            @if (o.Status != "Cancelled")
+                            {
+                                @if (confirmCancel == o.Id)
+                                {
+                                    <button class="btn small danger" disabled="@Busy" @onclick="() => CancelAsync(o)">Confirmer l'annulation</button>
+                                    <button class="btn small" @onclick="() => confirmCancel = null">Non</button>
+                                }
+                                else
+                                {
+                                    <button class="btn small" @onclick="() => confirmCancel = o.Id">Annuler</button>
+                                }
+                            }
+                        </td>
+                    </tr>
+                    @if (expanded == o.Id)
+                    {
+                        <tr class="detail-row">
+                            <td colspan="7">
+                                <table class="table">
+                                    <thead><tr><th>Produit</th><th class="num">Prix figé</th><th class="num">Quantité</th><th class="num">Sous-total</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var line in o.Lines)
+                                        {
+                                            <tr>
+                                                <td><a href="produits/@line.ProductId">@line.ProductName</a> <small class="mono">@line.Sku</small></td>
+                                                <td class="num">@Format.Money(line.UnitPrice)</td>
+                                                <td class="num">@line.Quantity</td>
+                                                <td class="num">@Format.Money(line.Subtotal)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                                @if (o.CancelledAtUtc is { } cancelledAt) { <p class="hint">Annulée le @Format.When(cancelledAt) : le stock a été remis à disposition.</p> }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    }
+    <Pager Page="result.Page" PageSize="result.PageSize" TotalCount="result.TotalCount" TotalPages="result.TotalPages" PageChanged="LoadAsync" />
+</section>
+
+@code {
+    private PagedResult<Order> result = PagedResult<Order>.Empty;
+    private string? search;
+    private string status = "";
+    private Guid? expanded;
+    private Guid? confirmCancel;
+
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+
+    private Task LoadAsync(int page) => RunAsync(async () => result = await Api.SearchOrdersAsync(search, status, page));
+
+    private void Toggle(Guid id) => expanded = expanded == id ? null : id;
+
+    private async Task CancelAsync(Order order)
+    {
+        confirmCancel = null;
+        if (await RunAsync(() => Api.CancelOrderAsync(order.Id), $"Commande {order.Reference} annulée : stock remis à disposition, e-mail d'annulation envoyé."))
+        {
+            var message = Success;
+            await LoadAsync(result.Page);
+            Success = message;
+        }
+    }
+}

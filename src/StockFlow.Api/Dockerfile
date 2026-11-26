@@ -6,6 +6,7 @@ COPY src/StockFlow.Domain/StockFlow.Domain.csproj src/StockFlow.Domain/
 COPY src/StockFlow.Contracts/StockFlow.Contracts.csproj src/StockFlow.Contracts/
 COPY src/StockFlow.Application/StockFlow.Application.csproj src/StockFlow.Application/
 COPY src/StockFlow.Infrastructure/StockFlow.Infrastructure.csproj src/StockFlow.Infrastructure/
+COPY src/StockFlow.ServiceDefaults/StockFlow.ServiceDefaults.csproj src/StockFlow.ServiceDefaults/
 COPY src/StockFlow.Api/StockFlow.Api.csproj src/StockFlow.Api/
 RUN dotnet restore src/StockFlow.Api/StockFlow.Api.csproj
 COPY src/ src/
